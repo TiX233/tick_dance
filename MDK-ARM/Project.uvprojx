@@ -70,9 +70,9 @@
             <nStopU2X>0</nStopU2X>
           </BeforeCompile>
           <BeforeMake>
-            <RunUserProg1>0</RunUserProg1>
+            <RunUserProg1>1</RunUserProg1>
             <RunUserProg2>0</RunUserProg2>
-            <UserProg1Name></UserProg1Name>
+            <UserProg1Name>python ../ctx/coro_build.py --list ../coro_list.txt</UserProg1Name>
             <UserProg2Name></UserProg2Name>
             <UserProg1Dos16Mode>0</UserProg1Dos16Mode>
             <UserProg2Dos16Mode>0</UserProg2Dos16Mode>
@@ -340,7 +340,7 @@
               <MiscControls></MiscControls>
               <Define>USE_HAL_DRIVER,PY32F030x8</Define>
               <Undefine></Undefine>
-              <IncludePath>..\Drivers\CMSIS\Include;..\Drivers\PY32F0xx_HAL_Driver\Inc;..\Drivers\BSP\PY32F030xx_Start_Kit;..\Inc;..\Drivers\CMSIS\Device\PY32F0xx\Include;..\ltx\inc;..\ltx\components\app;..\ltx\components\debug;..\ltx\components\event_group;..\ltx\components\lock;..\ltx\components\log;..\ltx\components\script;..\Devices\Inc;..\Fonts</IncludePath>
+              <IncludePath>..\Drivers\CMSIS\Include;..\Drivers\PY32F0xx_HAL_Driver\Inc;..\Drivers\BSP\PY32F030xx_Start_Kit;..\Inc;..\Drivers\CMSIS\Device\PY32F0xx\Include;..\ltx;..\ltx\components\app;..\ltx\components\debug;..\ltx\components\log;..\Devices\Inc;..\Fonts;..\ctx;..\ctx\events</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -415,24 +415,24 @@
               <FilePath>..\Src\py32f0xx_it.c</FilePath>
             </File>
             <File>
-              <FileName>myAPP_system.c</FileName>
+              <FileName>app_btn.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Src\myAPP_system.c</FilePath>
+              <FilePath>..\Src\app_btn.c</FilePath>
             </File>
             <File>
-              <FileName>myAPP_device_init.c</FileName>
+              <FileName>app_cmd.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Src\myAPP_device_init.c</FilePath>
+              <FilePath>..\Src\app_cmd.c</FilePath>
             </File>
             <File>
-              <FileName>myAPP_display.c</FileName>
+              <FileName>app_display.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Src\myAPP_display.c</FilePath>
+              <FilePath>..\Src\app_display.c</FilePath>
             </File>
             <File>
-              <FileName>myAPP_button.c</FileName>
+              <FileName>app_display_init.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Src\myAPP_button.c</FilePath>
+              <FilePath>..\Src\app_display_init.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -504,40 +504,20 @@
               <FileType>1</FileType>
               <FilePath>..\Drivers\PY32F0xx_HAL_Driver\Src\py32f0xx_hal_tim_ex.c</FilePath>
             </File>
+            <File>
+              <FileName>py32f0xx_hal_lptim.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Drivers\PY32F0xx_HAL_Driver\Src\py32f0xx_hal_lptim.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
           <GroupName>ltx</GroupName>
           <Files>
             <File>
-              <FileName>ltx.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\ltx\src\ltx.c</FilePath>
-            </File>
-            <File>
               <FileName>ltx_app.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\ltx\components\app\ltx_app.c</FilePath>
-            </File>
-            <File>
-              <FileName>ltx_cmd.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\ltx\components\debug\ltx_cmd.c</FilePath>
-            </File>
-            <File>
-              <FileName>ltx_param.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\ltx\components\debug\ltx_param.c</FilePath>
-            </File>
-            <File>
-              <FileName>ltx_event_group.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\ltx\components\event_group\ltx_event_group.c</FilePath>
-            </File>
-            <File>
-              <FileName>ltx_lock.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\ltx\components\lock\ltx_lock.c</FilePath>
             </File>
             <File>
               <FileName>ltx_log.c</FileName>
@@ -555,9 +535,19 @@
               <FilePath>..\ltx\components\log\SEGGER_RTT_printf.c</FilePath>
             </File>
             <File>
-              <FileName>ltx_script.c</FileName>
+              <FileName>ltx.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\ltx\components\script\ltx_script.c</FilePath>
+              <FilePath>..\ltx\ltx.c</FilePath>
+            </File>
+            <File>
+              <FileName>ltx_cmd.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\ltx\components\debug\ltx_cmd.c</FilePath>
+            </File>
+            <File>
+              <FileName>ltx_param.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\ltx\components\debug\ltx_param.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -583,6 +573,21 @@
               <FileName>colon_trans.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Fonts\colon_trans.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>ctx</GroupName>
+          <Files>
+            <File>
+              <FileName>ctx.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\ctx\ctx.c</FilePath>
+            </File>
+            <File>
+              <FileName>ctx_events.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\ctx\events\ctx_events.c</FilePath>
             </File>
           </Files>
         </Group>

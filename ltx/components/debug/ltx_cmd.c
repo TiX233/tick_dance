@@ -3,10 +3,10 @@
 #include "ltx_param.h"
 #include "ltx.h"
 #include "ltx_app.h"
-#include "myAPP_system.h"
+#include "app_cmd.h"
 #include "ltx_log.h"
 #include "ST7305.h"
-#include "myAPP_device_init.h"
+#include "app_display_init.h"
 
 typedef struct {
     const char *cmd_name;
@@ -177,20 +177,19 @@ void cmd_cb_help(uint8_t argc, char *argv[]){
     LTX_LOG_WARN("Unknown cmd: %s, Type /help to list all commands\n", argv[1]);
 }
 
-// V2 配个闹钟真麻烦，甚至不如直接创建个脚本来得方便，先这样吧
-void alarm_cb_cmd_test_alarm(void *param){
+uint8_t alarm_cb_cmd_test_alarm(void *param){
     LTX_LOG_INFO("Alarm ring: %d\n", ltx_Sys_get_tick());
+
+    return 0;
 }
 struct ltx_Topic_subscriber_stu alarm_cmd_test_subscriber;
 struct ltx_Alarm_stu alarm_cmd_test = {
     .diff_tick = 0,
     .topic = {
-        .flag_is_pending = 0,
         .subscriber_head = {
             .prev = NULL,
             .next = &alarm_cmd_test_subscriber
         },
-        .subscriber_tail = &alarm_cmd_test_subscriber,
         .next = NULL
     },
     .prev = NULL,
@@ -223,6 +222,7 @@ void cmd_cb_alarm(uint8_t argc, char *argv[]){
 Useage_alarm:
     LTX_LOG_INFO("Useage: %s <ticks>\n", argv[0]);
 }
+
 
 void cmd_cb_reboot(uint8_t argc, char *argv[]){
     NVIC_SystemReset();
@@ -265,14 +265,13 @@ void cmd_cb_ltx_app(uint8_t argc, char *argv[]){
         }
     }
 
-    struct ltx_App_stu **pApp = &(ltx_sys_app_list.next);
-    struct ltx_Task_stu **pTask;
+    struct ltx_App_stu *pApp = ltx_sys_app_list.next;
     switch(i){
         case RA_list_app:
             LTX_LOG_STR(LOG_INFO"All apps:\n");
-            while((*pApp) != NULL){
-                LTX_LOG_FMT("\t%s: %s\n", (*pApp)->name, (*pApp)->status?"running":"pause");
-                pApp = &((*pApp)->next);
+            while(pApp != NULL){
+                LTX_LOG_FMT("\t%s: %s\n", pApp->name, pApp->status?"running":"pause");
+                pApp = pApp->next;
             }
             break;
             
@@ -281,20 +280,7 @@ void cmd_cb_ltx_app(uint8_t argc, char *argv[]){
                 LTX_LOG_STR(LOG_WARNNING"Please provide app name!\n");
                 goto Useage_ltx_app;
             }
-            while((*pApp) != NULL){
-                if(my_str_cmp((*pApp)->name, argv[2]) == 0){
-                    
-                    pTask = &((*pApp)->task_list);
-                    LTX_LOG_STR(LOG_INFO"All tasks:\n");
-                    while((*pTask) != NULL){
-                        LTX_LOG_FMT("\t%s: %s\n", (*pTask)->name, (*pTask)->status?"running":"pause");
-                        pTask = &((*pTask)->next);
-                    }
-                    return ;
-                }
-                pApp = &((*pApp)->next);
-            }
-            LTX_LOG_WARN("App(%s) not found!\n", argv[2]);
+            // todo
             
             break;
             
@@ -304,28 +290,28 @@ void cmd_cb_ltx_app(uint8_t argc, char *argv[]){
             if(argc < 3){
                 goto Useage_ltx_app;
             }
-            while((*pApp) != NULL){
-                if(my_str_cmp((*pApp)->name, argv[2]) == 0){
+            while(pApp != NULL){
+                if(my_str_cmp(pApp->name, argv[2]) == 0){
                     switch(i){
                         case RA_kill_app:
-                            ltx_App_destroy((*pApp));
+                            ltx_App_destroy(pApp);
 
                             break;
 
                         case RA_pause_app:
-                            ltx_App_pause((*pApp));
+                            ltx_App_pause(pApp);
 
                             break;
                             
                         case RA_resume_app:
-                            ltx_App_resume((*pApp));
+                            ltx_App_resume(pApp);
 
                             break;
                     }
                     LTX_LOG_INFO("App(%s) set okay\n", argv[2]);
                     return ;
                 }
-                pApp = &((*pApp)->next);
+                pApp = pApp->next;
             }
             LTX_LOG_WARN("App(%s) not found!\n", argv[2]);
 
@@ -337,40 +323,7 @@ void cmd_cb_ltx_app(uint8_t argc, char *argv[]){
             if(argc < 4){
                 goto Useage_ltx_app;
             }
-            while((*pApp) != NULL){
-                if(my_str_cmp((*pApp)->name, argv[2]) == 0){
-                    
-                    pTask = &((*pApp)->task_list);
-                    while((*pTask) != NULL){
-                        if(my_str_cmp((*pTask)->name, argv[3]) == 0){
-
-                            switch(i){
-                                case RA_kill_task:
-                                    ltx_Task_destroy((*pTask), *pApp);
-
-                                    break;
-
-                                case RA_pause_task:
-                                    ltx_Task_pause((*pTask));
-                                    
-                                    break;
-
-                                case RA_resume_task:
-                                    ltx_Task_resume((*pTask));
-                                    
-                                    break;
-                            }
-                            LTX_LOG_INFO("Task(%s) set okay\n", argv[3]);
-                            return ;
-                        }
-                        pTask = &((*pTask)->next);
-                    }
-                    LTX_LOG_WARN("Task(%s) not found!\n", argv[3]);
-                    return ;
-                }
-                pApp = &((*pApp)->next);
-            }
-            LTX_LOG_WARN("App(%s) not found!\n", argv[2]);
+            // todo
 
             break;
 
@@ -392,29 +345,25 @@ ltx_app_print_all_option:
 }
 
 
+
 // 数据更新追踪打印相关内容
 // 心跳计数数据更新打印回调
-void print_cb_heart_beat(void *param){
-    extern uint32_t heart_beat_count;
-    LTX_LOG_FMT("Heartbeat: %d\n", heart_beat_count);
-}
+// void print_cb_heart_beat(void *param){
+    // extern uint32_t heart_beat_count;
+    // LTX_LOG_FMT("Heartbeat: %d\n", heart_beat_count);
+// }
 
+// 可追踪打印数据的参数信息，需要提供名字、话题指针以及打印回调
+#define _P_DATA_INFO(name_str, topic_ptr, callback)     {.item_name = name_str,.topic = topic_ptr,\
+                                                        .subscriber = {.callback_func = callback,.prev = NULL,.next = NULL,},}
 // 可供打印的数据对象
 struct {
     const char *item_name;
     struct ltx_Topic_stu *topic;
     struct ltx_Topic_subscriber_stu subscriber;
 } print_data_item_list[] = {
-    {
-        .item_name = "heart_beat",
-        .topic = &(task_heart_beat.alarm.topic),
-        .subscriber = {
-            .callback_func = print_cb_heart_beat,
-
-            .prev = NULL,
-            .next = NULL,
-        },
-    },
+    // 心跳任务的心跳数值样例
+    // _P_DATA_INFO("heart_beat", &co_task_heart_beat.alarm_next_run.topic, print_cb_heart_beat),
 
 
     // 列表结尾项
@@ -473,7 +422,7 @@ enum print_option_e{
             // LTX_LOG_STR(LOG_DEBUG"going into PO_STOP\n");
 
             for(i = 0; print_data_item_list[i].item_name[0] != ' '; i ++){
-                ltx_Topic_unsubscribe(print_data_item_list[i].topic, &(print_data_item_list[i].subscriber));
+                ltx_Topic_unsubscribe(&(print_data_item_list[i].subscriber));
             }
             LTX_LOG_STR(LOG_INFO"All data tracking has been stopped.\n");
 

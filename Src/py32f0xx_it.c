@@ -35,7 +35,6 @@
 /* Private includes ----------------------------------------------------------*/
 #include "ltx.h"
 #include "ltx_log.h"
-#include "ltx_lock.h"
 #include "ltx_cmd.h"
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
@@ -169,8 +168,6 @@ void SVC_Handler(void)
  */
 void PendSV_Handler(void)
 {
-    // 运行调度器
-    ltx_Sys_scheduler();
 }
 
 /**
@@ -179,10 +176,11 @@ void PendSV_Handler(void)
 void SysTick_Handler(void)
 {
     HAL_IncTick();
+}
 
-#ifndef USE_OTHER_TIM_FOR_SYSTICK
-    ltx_Sys_tick_tack();
-#endif
+void LPTIM1_IRQHandler(void)
+{
+    HAL_LPTIM_IRQHandler(&hlptim_handler);
 }
 
 /******************************************************************************/
@@ -214,17 +212,18 @@ void EXTI2_3_IRQHandler(void){
 }
 #endif
 
+#include "ctx_events.h"
+#include "app_display.h"
 void EXTI4_15_IRQHandler(void){
     if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_11)){ // TE
         // 发布 TE 事件
-        ltx_Topic_publish(&topic_te);
+        // ltx_Topic_publish(&topic_te);
+        ctx_Events_publish(&events_disp, EVENTS_TE);
         __HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_11);
     }
 
     if(__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_6)){ // 按键 B
-        // 消抖闹钟
-        // 用锁来代替，因为锁有超时回调，而且 v2 版本配置闹钟太麻烦了
-        ltx_Lock_locked(&lock_debounce, 15);
+        ltx_Topic_publish(&topic_btn_b);
 
         // 清除中断标志位，感觉对于按键放在最后会不会更好一点，上面内点代码耗时也能消点抖
         __HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_6);
@@ -232,22 +231,5 @@ void EXTI4_15_IRQHandler(void){
 
 }
 
-
-#ifdef USE_OTHER_TIM_FOR_SYSTICK
-/**
-  * @brief This function handles TIM1 Interrupt .
-  */
-void TIM1_BRK_UP_TRG_COM_IRQHandler(void)
-{
-    HAL_TIM_IRQHandler(&htim1_handler);
-    // ltx_Sys_tick_tack();
-}
-
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
-{
-    //   __HAL_TIM_SET_AUTORELOAD(&TimHandle, 6400 - 1);
-    ltx_Sys_tick_tack();
-}
-#endif
 
 /************************ (C) COPYRIGHT Puya *****END OF FILE******************/

@@ -1,8 +1,8 @@
 /**
  * @file ltx.h
  * @author realTiX
- * @brief 轻量级的事件驱动裸机调度框架，由闹钟和发布订阅机制构成。调度器可运行在软中断中，实现空闲任务/空闲休眠能力，支持 tickless
- * @version 3.1
+ * @brief 轻量级高性能的事件驱动裸机调度框架，由闹钟和发布订阅机制构成。支持多核 SMP，支持空闲休眠 tickless。
+ * @version 4.1
  * @date 2025-08-15 (0.1)
  *       2025-08-18 (0.2, 修复在 remove 或 unsubscribe 时没有成员的话会访问到空指针的 bug)
  *       2025-09-02 (0.3, 修复 alarm 会多延时一个 tick 的 bug，移除记录闹钟超时时间的功能)
@@ -30,9 +30,25 @@
  *                              删除软件定时器，全由闹钟实现；
  *                              将闹钟改为顺序插入，每个闹钟存储与前一个的时间差，systick 弹出效率从 O(N) 变为 O(1)，且便于 tickless)
  *       2026-01-29 (3.1, 修复系统嘀嗒 api 对闹钟链表的错误操作导致无法正常使用)
+ *       2026-01-30 (3.2, 初步修复 tickless 不可正常使用的 bug；目前不开启补偿暂时没出现问题，开启后小概率会有 systick 提前触发弹出闹钟的 bug)
+ *       2026-07-07 (3.3, 将 container_of 指针改为 uintptr_t 兼容 64 位设备)
+ *       2026-07-17 (3.4, 增加 ltx_Topic_publish_high_priority API，提供高优先级事件发布能力；删除遗留 timer 代码)
+ *       2026-07-20 (3.5, 优化 ltx_Topic_publish_high_priority，省略不必要的启动调度信号，提高效率)
  * 
- * @copyright Copyright (c) 2026
+ *       2026-09-08 (4.0, 重构，支持同构多核 SMP 调度，自动负载均衡，预留回调前临界区内钩子，用于避免 ctx 回调被多核重入；
+ *                              删除话题内订阅者链表尾指针，取消订阅不再需要提供 topic 指针，初始化 topic 与 alarm 也会更简单；
+ *                              将启动调度信号都转移到临界区外，避免用户可能会在自定义调度信号内部重新进入临界区导致提前释放或者死锁；
+ *                              tickless 不再由调度器直接操作硬件定时器实现，调度器只返回下次唤醒时刻，由外部在唤醒时机到达后触发调度信号恢复调度器，
+ *                              为时间戳调度做准备)
+ *       2026-09-10 (4.1, 完成时间戳调度；
+ *                              topic 不再提供取消标志位，避免取消后内存释放却依然保留在事件队列内，
+ *                              移除已触发闹钟时不再是标志位而是从链表移除 topic，因为闹钟触发后立即移除概率太小所以这个问题此前没有暴露出来)
  * 
+ * @copyright Copyright (c) 2025-2026, realTiX
+ * @license Apache-2.0
+ * 
+ * SPDX-FileCopyrightText: 2025-2026 realTiX
+ * SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef __LTX_H__
@@ -44,16 +60,17 @@
 // 从结构体成员计算结构体指针
 // 好像不能直接用 linux 里的，从 rtthread 里偷一个
 #define container_of(ptr, type, member) \
-    ((type *)((char *)(ptr) - (unsigned long)(&((type *)0)->member)))
+    ((type *)((char *)(ptr) - (uintptr_t)(&((type *)0)->member)))
 
 // 组件结构体初始化默认参数
-#define _LTX_TOPIC_DEAFULT_CONFIG(self)                 {.flag_is_pending = 0, .subscriber_head = {.prev = NULL, .next = NULL}, .subscriber_tail = &(self.subscriber_head), .next = NULL}
+#define _LTX_TOPIC_DEAFULT_CONFIG()                     {0}
 #define _LTX_SUBSCRIBER_DEAFULT_CONFIG(callback)        {.callback_func = callback, .prev = NULL, .next = NULL}
-// #define _LTX_ALARM_DEAFULT_CONFIG                       {.topic = _LTX_TOPIC_DEAFULT_CONFIG, .prev = NULL, .next = NULL}
+#define _LTX_ALARM_DEAFULT_CONFIG()                     {.diff_tick = 0, .topic = _LTX_TOPIC_DEAFULT_CONFIG(), .prev = NULL, .next = NULL}
 
 // 话题订阅者
 struct ltx_Topic_subscriber_stu {
-    void (*callback_func)(void *param);
+    // 多核心/多线程 下，如果订阅者回调内释放了 topic 的内存，那么用户需要返回 1，否则返回 0。单核心/单线程 下返回值无效
+    uint8_t (*callback_func)(void *param);
 
     struct ltx_Topic_subscriber_stu *prev;
     struct ltx_Topic_subscriber_stu *next;
@@ -61,31 +78,21 @@ struct ltx_Topic_subscriber_stu {
 
 // 话题
 struct ltx_Topic_stu {
-    uint8_t flag_is_pending; // 话题就绪标志位，只有使用 ltx_Topic_publish 才会将其置一，手动置一无效。表示在就绪队列但是还没执行，此时手动置零可以取消这次执行
+    #if (ltx_cfg_CORE_NUM > 1)
+    // 多核下，可能某个话题已经被弹出，此时被某一个核心处理回调中
+    // 但是再一次被推入事件队列，那么另一个核心可能也会弹出并处理它，导致回调重入，可能出现风险
+    // 所以增加标志位标记它是否被某个核执行回调中，如果是，那么绕过它弹出下一个，知道它标志位被清除
+    uint8_t flag_is_occupyed;
+    #endif
 
     struct ltx_Topic_subscriber_stu subscriber_head;
-    struct ltx_Topic_subscriber_stu *subscriber_tail;
 
     struct ltx_Topic_stu *next;
 };
 
-// V3 删除定时器，可使用闹钟代替，需要定期执行的任务可自行在回调中设置下次调用的闹钟或者直接使用拓展组件中的 task 组件
-#if 0
-// 定时器
-struct ltx_Timer_stu {
-    TickType_t tick_counts; // tick counts 会在每个 tick 减一，当减为 0 时，会赋值为 tick reload，并且发布 Topic
-    TickType_t tick_reload; // 重载值/周期，赋值为 0 则相当于设置为 TickType_t 的最大值
-
-    struct ltx_Topic_stu topic; // 定时器触发后会给所有订阅者发送通知
-
-    struct ltx_Timer_stu *prev;
-    struct ltx_Timer_stu *next;
-};
-#endif
-
 // 闹钟
 struct ltx_Alarm_stu {
-    TickType_t diff_tick; // 闹钟间相对时间差，表示距离链表前一个节点的倒计时，变为零时发布话题通知前台调用订阅者回调函数
+    TickType_t diff_tick; // 闹钟间相对时间差，表示距离链表前一个节点的倒计时，时间到会发布话题通知前台调用订阅者回调函数
 
     struct ltx_Topic_stu topic; // 闹钟触发后会给所有订阅者发送通知
     
@@ -93,33 +100,21 @@ struct ltx_Alarm_stu {
     struct ltx_Alarm_stu *next;
 };
 
-#if 0
-void ltx_Timer_add(struct ltx_Timer_stu *timer);
-void ltx_Timer_remove(struct ltx_Timer_stu *timer);
-#endif
-
+// 闹钟
 void ltx_Alarm_add(struct ltx_Alarm_stu *alarm, TickType_t tick_count_down);
 void ltx_Alarm_remove(struct ltx_Alarm_stu *alarm);
+uint8_t __ltx_MC_Alarm_add(struct ltx_Alarm_stu *alarm, TickType_t tick_count_down, TickType_t now_sys_tick);
+void __ltx_MC_Alarm_remove(struct ltx_Alarm_stu *alarm);
 
+// 话题
 void ltx_Topic_subscribe(struct ltx_Topic_stu *topic, struct ltx_Topic_subscriber_stu *subscriber);
-void ltx_Topic_unsubscribe(struct ltx_Topic_stu *topic, struct ltx_Topic_subscriber_stu *subscriber);
+void ltx_Topic_unsubscribe(struct ltx_Topic_subscriber_stu *subscriber);
+// 发布话题，默认版本。将事件对象推入事件队列最末尾
 void ltx_Topic_publish(struct ltx_Topic_stu *topic);
+// 发布话题，高优先级版本。将事件对象插队事件队列头，事件可以更快得到处理
+void ltx_Topic_publish_high_priority(struct ltx_Topic_stu *topic);
 
-// 系统嘀嗒，由 systick/硬件定时器 中断服务函数调用
-void ltx_Sys_tick_tack(void);
-// 获取系统自开机以来的 tick 计数，如果开了 tickless，那么要用这个替换掉其他库的获取 tick 的函数
-TickType_t ltx_Sys_get_tick(void);
-
-// 调度器，一般放在 main 函数运行，开启空闲任务功能则放在 PendSV 之类的最低优先级的软中断里
-void ltx_Sys_scheduler(void);
-
-#ifdef ltx_cfg_USE_IDLE_TASK
-// 空闲任务，如果 ltx_Sys_scheduler 放在软中断里，那么这个才能使用并且放在 main 函数最后
-void ltx_Sys_idle_task(void);
-// 开启空闲任务或者 tickless 的钩子函数，用于在进入休眠前或退出休眠后执行一些低功耗相关操作，函数内部不能有耗时操作
-// 最好是开了 tickless 再用
-void ltx_Hook_idle_in(void);
-void ltx_Hook_idle_out(void);
-#endif
+// 调度器，一般放在 main 函数运行
+void ltx_Sys_scheduler(uint8_t core_id);
 
 #endif // __LTX_H__

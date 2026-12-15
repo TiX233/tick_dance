@@ -32,13 +32,19 @@
 #include "main.h"
 #include "ltx_log.h"
 #include "ltx_app.h"
-#include "ltx_lock.h"
 
-#include "myAPP_system.h"
-#include "myAPP_device_init.h"
-#include "myAPP_button.h"
+#include "app_cmd.h"
+#include "app_btn.h"
+#include "app_display_init.h"
+
+#include "ctx.h"
+#include "ltx.h"
 
 /* Private define ------------------------------------------------------------*/
+/* LSI / 32 is nominally 1.024 kHz, so a full 16-bit count spans about 64 seconds. */
+#define LPTIM_TICK_PERIOD       0xFFFFU
+#define LPTIM_TICK_CLOCK_HZ     (LSI_VALUE / 32U)
+#define LPTIM_TICK_PERIOD_MS    (((LPTIM_TICK_PERIOD + 1U) * 1000U) / LPTIM_TICK_CLOCK_HZ)
 
 /* Private variables ---------------------------------------------------------*/
 SPI_HandleTypeDef hspi1_handler;
@@ -46,17 +52,17 @@ DMA_HandleTypeDef hdmaCh1_handler;
 
 RTC_HandleTypeDef hrtc_handler;
 
-TIM_HandleTypeDef htim1_handler;
 
 LPTIM_HandleTypeDef hlptim_handler = {0};
 
-// 消抖闹钟
-struct ltx_Lock_stu lock_debounce;
+extern __IO uint32_t uwTick;
+
+static volatile uint8_t lptim_tick_ready;
 
 // 屏幕同步信号
-struct ltx_Topic_stu topic_te = _LTX_TOPIC_DEAFULT_CONFIG(topic_te);
-
-uint8_t flag_tim1_init_over = 0;
+struct ltx_Topic_stu topic_te = _LTX_TOPIC_DEAFULT_CONFIG();
+// 按键 b
+struct ltx_Topic_stu topic_btn_b = _LTX_TOPIC_DEAFULT_CONFIG();
 
 /* Private user code ---------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
@@ -65,8 +71,9 @@ static void sys_clock_init(void);
 static void sys_spi1_init(void);
 static void sys_rtc_init(void);
 static void sys_button_init(void);
-static void sys_tim1_init(void);
 static void sys_lptim_init(void);
+static void lptim_sync_delay(void);
+
 
 /**
  * @brief  Main program.
@@ -74,7 +81,9 @@ static void sys_lptim_init(void);
  */
 int main(void)
 {
-    NVIC_SetPriority(PendSV_IRQn, 3);
+
+    ctx_mem_pool_init();
+
     ltx_Log_init();
     LTX_LOG_STR("\n\nSYSTEM START\n\n");
 
@@ -84,44 +93,37 @@ int main(void)
     // 外设初始化
     sys_clock_init();
     sys_rtc_init();
+    sys_lptim_init(); // lptim 设置为 1ms 自增一次 cnt，通过设置重载值来设置唤醒时间
     sys_spi1_init(); // 2MHz
-#ifdef USE_OTHER_TIM_FOR_SYSTICK
-    sys_tim1_init(); // 替换 systick 用
-
-    HAL_SuspendTick();
-#else
-    NVIC_SetPriority(SysTick_IRQn, 2);
-#endif
-
     // 中断按键初始化
-    ltx_Lock_init(&lock_debounce, lock_cb_debounce_over);
     sys_button_init();
-    ltx_Lock_locked(&lock_debounce, 15); // 消抖 15ms
+
+    // 关闭 sysitck，节能
+    // 后续由 lptim 计数值接替时间戳
+    #if USE_LPTIM == 1
+    HAL_SuspendTick();
+    #endif
 
     LTX_LOG_DEBG("RTC source: %d\n", __HAL_RCC_GET_RTC_SOURCE());
     
+    // 创建命令处理 app 并运行
+    ltx_App_init(&app_cmd);
+    ltx_App_resume(&app_cmd);
 
-    // 创建系统 app 并运行
-    ltx_App_init(&app_system);
-    ltx_App_resume(&app_system);
+    // 创建按键检测 app 并运行
+    ltx_App_init(&app_btn);
+    ltx_App_resume(&app_btn);
     
-    // 创建外部硬件初始化 app 并运行
-    ltx_App_init(&app_device_init);
-    ltx_App_resume(&app_device_init);
-
+    // 创建显示屏初始化 app 并运行
+    ltx_App_init(&app_disp_init);
+    ltx_App_resume(&app_disp_init);
 
     // 启动调度器
-    #ifndef ltx_cfg_USE_IDLE_TASK
     LTX_LOG_INFO("Start scheduler...\n");
-    ltx_Sys_scheduler();
-    #endif
-    // 开启空闲休眠，调度器放到 pendsv
+    ltx_Sys_scheduler(0);
 
-    LTX_LOG_INFO("Start idle task...\n");
+    // 后续代码不被执行
     while (1){
-        // 进入休眠
-        // __DSB();
-        __WFI();
     }
 }
 
@@ -167,15 +169,84 @@ static void sys_clock_init(void)
 
 static void sys_lptim_init(void)
 {
-    /* LPTIM configuration */
-    hlptim_handler.Instance = LPTIM;                         /* LPTIM */
-    hlptim_handler.Init.Prescaler = LPTIM_PRESCALER_DIV128;  /* Prescaler: 128 */
-    hlptim_handler.Init.UpdateMode = LPTIM_UPDATE_IMMEDIATE; /* Immediate update mode */
-    /* Initialize LPTIM */
+    RCC_OscInitTypeDef OscInitStruct = {0};
+    RCC_PeriphCLKInitTypeDef PeriphClkInitStruct = {0};
+
+    OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_LSI;
+    OscInitStruct.LSIState = RCC_LSI_ON;
+    OscInitStruct.PLL.PLLState = RCC_PLL_NONE;
+    if (HAL_RCC_OscConfig(&OscInitStruct) != HAL_OK)
+    {
+        APP_ErrorHandler();
+    }
+
+    PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_LPTIM;
+    PeriphClkInitStruct.LptimClockSelection = RCC_LPTIMCLKSOURCE_LSI;
+    if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInitStruct) != HAL_OK)
+    {
+        APP_ErrorHandler();
+    }
+
+    if ((__HAL_RCC_GET_FLAG(RCC_FLAG_LSIRDY) == RESET) ||
+        (__HAL_RCC_GET_LPTIM_SOURCE() != RCC_LPTIMCLKSOURCE_LSI))
+    {
+        APP_ErrorHandler();
+    }
+
+    __HAL_RCC_LPTIM_CLK_ENABLE();
+
+    hlptim_handler.Instance = LPTIM;
+    hlptim_handler.Init.Prescaler = LPTIM_PRESCALER_DIV32;
+    hlptim_handler.Init.UpdateMode = LPTIM_UPDATE_IMMEDIATE;
     if (HAL_LPTIM_Init(&hlptim_handler) != HAL_OK)
     {
         APP_ErrorHandler();
     }
+
+    CLEAR_BIT(LPTIM->CR, LPTIM_CR_RSTARE);
+    __HAL_LPTIM_CLEAR_FLAG(&hlptim_handler, LPTIM_FLAG_ARRM);
+    HAL_NVIC_SetPriority(LPTIM1_IRQn, 2, 0);
+    HAL_NVIC_EnableIRQ(LPTIM1_IRQn);
+
+    __HAL_LPTIM_ENABLE_IT(&hlptim_handler, LPTIM_IT_ARRM);
+    __HAL_LPTIM_ENABLE(&hlptim_handler);
+    __HAL_LPTIM_AUTORELOAD_SET(&hlptim_handler, LPTIM_TICK_PERIOD);
+    lptim_sync_delay();
+    __HAL_LPTIM_START_SINGLE(&hlptim_handler);
+
+    lptim_tick_ready = 1U;
+}
+
+static void lptim_sync_delay(void)
+{
+    volatile uint32_t delay = SystemCoreClock / 4000U;
+
+    while (delay-- > 0U)
+    {
+        __NOP();
+    }
+}
+
+void HAL_LPTIM_AutoReloadMatchCallback(LPTIM_HandleTypeDef *hlptim)
+{
+    if (hlptim->Instance != LPTIM)
+    {
+        return;
+    }
+
+    // 如果重载值为 0xffff，那么清零计数值
+    // 不是 0xffff，则为 tickless 设置的唤醒值
+    if ((HAL_LPTIM_ReadAutoReload(hlptim) == LPTIM_TICK_PERIOD) && (HAL_LPTIM_ReadCounter(hlptim) == LPTIM_TICK_PERIOD))
+    {
+        __HAL_LPTIM_RESET_COUNTER_AFTERREAD(hlptim);
+        (void)HAL_LPTIM_ReadCounter(hlptim);
+        CLEAR_BIT(hlptim->Instance->CR, LPTIM_CR_RSTARE);
+    }
+
+    // 设置重载值为 0xffff
+    __HAL_LPTIM_AUTORELOAD_SET(hlptim, LPTIM_TICK_PERIOD);
+    lptim_sync_delay();
+    __HAL_LPTIM_START_SINGLE(hlptim);
 }
 
 static void sys_rtc_init(void){
@@ -247,35 +318,6 @@ static void sys_button_init(void){
 }
 
 
-static void sys_tim1_init(void){
-    __HAL_RCC_TIM1_CLK_ENABLE();
-
-    htim1_handler.Instance = TIM1;
-    htim1_handler.Init.Period            = 10 - 1; // 每毫秒 10 个计数
-    htim1_handler.Init.Prescaler         = 800 - 1;
-    htim1_handler.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;
-    htim1_handler.Init.CounterMode       = TIM_COUNTERMODE_DOWN;
-    htim1_handler.Init.RepetitionCounter = 1 - 1;                            /* No repetition counting */
-    htim1_handler.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    /* Initialize TIM1 */
-    if (HAL_TIM_Base_Init(&htim1_handler) != HAL_OK)
-    {
-        APP_ErrorHandler();
-    }
-    
-    /* Start the TIM Base generation in interrupt mode (use IT) */
-    if (HAL_TIM_Base_Start_IT(&htim1_handler) != HAL_OK)
-    {
-        APP_ErrorHandler();
-    }
-
-    // 使用单次计数（One Pulse Mode），计到 ARR 自动停止
-    TIM1->CR1 |= TIM_CR1_OPM;
-
-    flag_tim1_init_over = 1;
-}
-
-
 /**
  * @brief  This function is executed in case of error occurrence.
  * @param  None
@@ -291,22 +333,18 @@ void APP_ErrorHandler(void)
     }
 }
 
-
-// 开启 tickless 需要替换原有 HAL_GetTick
-#ifdef USE_OTHER_TIM_FOR_SYSTICK
-extern __IO uint32_t uwTick;
 uint32_t HAL_GetTick(void){
-    if(flag_tim1_init_over){
-        return ltx_Sys_get_tick();
-    }else {
+    #if USE_LPTIM == 1
+    if (lptim_tick_ready == 0U)
+    {
         return uwTick;
-    }    
+    }
+
+    return HAL_LPTIM_ReadCounter(&hlptim_handler);
+    #else
+    return uwTick;
+    #endif
 }
-#else
-uint32_t HAL_GetTick(void){
-    return ltx_Sys_get_tick();
-}
-#endif
 
 #ifdef USE_FULL_ASSERT
 /**

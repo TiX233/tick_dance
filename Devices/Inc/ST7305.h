@@ -77,7 +77,6 @@ struct st7305_stu {
     void (*transmit_data_dma)(const uint8_t *buf, uint16_t len);
 
     void (*delay_ms)(uint32_t ms);
-    void (*pin_init)(void);
 
 #ifdef ST7305_NEED_FULL_BUFFER
     uint8_t *full_buffer;

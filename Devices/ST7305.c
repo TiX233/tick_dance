@@ -259,8 +259,7 @@ int st7305_init(struct st7305_stu *lcd){
         !lcd->write_rst || 
         !lcd->transmit_data || 
         !lcd->transmit_data_dma || 
-        !lcd->delay_ms || 
-        !lcd->pin_init){
+        !lcd->delay_ms){
 
         return -1;
     }
@@ -272,7 +271,6 @@ int st7305_init(struct st7305_stu *lcd){
 #endif
 
     lcd->is_initialized = 0;
-    lcd->pin_init();
 
 lcd->write_cs(1);
 

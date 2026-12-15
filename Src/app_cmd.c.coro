@@ -1,0 +1,138 @@
+#include "app_cmd.c.coro.h"
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: process_commands
+ * 返回类型: void
+ * 起始行号: 14
+ * 终止行号: 35
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           int len
+ *           uint8_t i
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 34
+ *   int len: 作用范围=(19, 35], 跨越出让点=True
+ *   uint8_t i: 作用范围=(22, 35], 跨越出让点=True
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_process_commands(struct coro_stu *co) {
+    struct _coval_process_commands *_prv_data = (struct _coval_process_commands *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+    }
+
+
+
+    while(1){
+        // 读取命令
+        if(SEGGER_RTT_HasData(0)){
+            _prv_data->len = SEGGER_RTT_Read(0, cmd_buffer, CMD_BUF_SIZE - 1);
+            if (_prv_data->len > 0) {
+                cmd_buffer[_prv_data->len] = '\0'; // 添加字符串终止符
+                for(_prv_data->i = _prv_data->len - 1; _prv_data->i > 0; _prv_data->i --){ // 去除尾追回车
+                    if(cmd_buffer[_prv_data->i] == '\n' || cmd_buffer[_prv_data->i] == '\r'){
+                        cmd_buffer[_prv_data->i] = 0;
+                    }else {
+                        break;
+                    }
+                }
+
+                // LOG_FMT(PRINT_DEBUG"cmd len: %d\n", len);
+                ltx_Cmd_process((char *)cmd_buffer); // 处理命令
+            }
+        }
+
+
+        /* BEGIN: 检测到 _await 关键字，替换 */
+        co->step = 1;
+        _co_delay_ticks(co, NULL, 200);
+        return 0; // 出让
+_colabel_1:
+        /* 用户未接收返回值 */
+        #ifndef __ctx_customize_no_free_delay_ticks
+        // free 子协程对象
+        ctx_mem_data_free(co->son->prv_data);
+        ctx_mem_free(co->son);
+        #endif
+        co->son = NULL;
+        /* END: 检测到 _await 关键字，替换 */
+
+    }
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_process_commands(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_process_commands *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_process_commands *)ctx_mem_data_alloc(sizeof(struct _coval_process_commands));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_process_commands *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_process_commands);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_process_commands(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_process_commands(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+

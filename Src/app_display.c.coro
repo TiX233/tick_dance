@@ -1,0 +1,810 @@
+#include "app_display.c.coro.h"
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: wdg_cfg_timeout
+ * 返回类型: void
+ * 起始行号: 85
+ * 终止行号: 99
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           (无)
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 87, 90
+ *   uint32_t e: 作用范围=(90, 99], 跨越出让点=False
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_wdg_cfg_timeout(struct coro_stu *co) {
+    struct _coval_wdg_cfg_timeout *_prv_data = (struct _coval_wdg_cfg_timeout *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+        case 2: goto _colabel_2;
+    }
+
+
+    /* BEGIN: 检测到 _yield 关键字，替换 */
+    co->step = 1;
+    ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    return 0; // 出让
+_colabel_1:
+    /* END: 检测到 _yield 关键字，替换 */
+
+
+    while(1){
+
+
+        /* BEGIN: 检测到 _await 关键字，替换 */
+        co->step = 2;
+        _co_ctx_wait_events(co, NULL, &events_disp, 10000, EVENTS_BTN_B_CLICK_1 | EVENTS_BTN_B_LONG_PRESS | EVENTS_BTN_A_CLICK_1 | EVENTS_BTN_A_LONG_PRESS, CTX_EVENTS_TYPE_OR);
+        return 0; // 出让
+_colabel_2:
+        #ifndef __ctx_customize_retval_ctx_wait_events
+        ;
+        uint32_t e = ((struct _coval_ctx_wait_events *)(co->son->prv_data))->_coretval_;
+        #else
+        ;
+        uint32_t e = __ctx_customize_retval_ctx_wait_events(co);
+        #endif
+        #ifndef __ctx_customize_no_free_ctx_wait_events
+        // free 子协程对象
+        ctx_mem_data_free(co->son->prv_data);
+        ctx_mem_free(co->son);
+        #endif
+        co->son = NULL;
+        /* END: 检测到 _await 关键字，替换 */
+
+        ctx_Events_clear(&events_disp, EVENTS_BTN_A_CLICK_1 | EVENTS_BTN_A_LONG_PRESS);
+        if(ctx_Events_is_timeout(e)){
+            // 超时则发布一个长按事件让时间设置模式退出
+            // ctx_Events_publish(&events_disp, EVENTS_BTN_B_LONG_PRESS);
+            ctx_Events_publish(&events_disp, EVENTS_EXIT_SET_TIME);
+
+            /* BEGIN: 检测到用户 return，替换 */
+            goto _colabel_end;
+            /* END: 检测到用户 return，替换 */
+
+        }
+    }
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_wdg_cfg_timeout(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_wdg_cfg_timeout *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_wdg_cfg_timeout *)ctx_mem_data_alloc(sizeof(struct _coval_wdg_cfg_timeout));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_wdg_cfg_timeout *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_wdg_cfg_timeout);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_wdg_cfg_timeout(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_wdg_cfg_timeout(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: btna_scan
+ * 返回类型: void
+ * 起始行号: 103
+ * 终止行号: 137
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           uint8_t btn_last_value
+ *           uint8_t btn_new_value
+ *           uint8_t flag_is_long_press
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 110, 127
+ *   uint8_t btn_last_value: 作用范围=(105, 137], 跨越出让点=True
+ *   uint8_t btn_new_value: 作用范围=(106, 137], 跨越出让点=True
+ *   uint8_t flag_is_long_press: 作用范围=(107, 137], 跨越出让点=True
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_btna_scan(struct coro_stu *co) {
+    struct _coval_btna_scan *_prv_data = (struct _coval_btna_scan *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+        case 2: goto _colabel_2;
+    }
+
+
+    
+    _prv_data->btn_last_value = btn_read_a();
+    _prv_data->btn_new_value = _prv_data->btn_last_value;
+    _prv_data->flag_is_long_press = 0;
+
+    while(1){
+
+
+        /* BEGIN: 检测到 _await 关键字，替换 */
+        co->step = 1;
+        _co_delay_ticks(co, NULL, 30);
+        return 0; // 出让
+_colabel_1:
+        /* 用户未接收返回值 */
+        #ifndef __ctx_customize_no_free_delay_ticks
+        // free 子协程对象
+        ctx_mem_data_free(co->son->prv_data);
+        ctx_mem_free(co->son);
+        #endif
+        co->son = NULL;
+        /* END: 检测到 _await 关键字，替换 */
+
+        _prv_data->btn_new_value = btn_read_a();
+        
+        if(_prv_data->btn_last_value){
+            if(!_prv_data->btn_new_value){ // 按键由松开到按下
+                ctx_Events_publish(&events_disp, EVENTS_BTN_A_CLICK_1);
+                rtc_time_increase();
+            }
+        }else {
+            if(_prv_data->btn_new_value){ // 按键由按下到松开
+                _prv_data->flag_is_long_press = 0;
+            }else {
+                // 40*30 = 1200
+                if(_prv_data->flag_is_long_press > 40){
+                    while(!btn_read_a()){
+                        ctx_Events_publish(&events_disp, EVENTS_BTN_A_LONG_PRESS);
+                        rtc_time_increase();
+
+
+                        /* BEGIN: 检测到 _await 关键字，替换 */
+                        co->step = 2;
+                        _co_delay_ticks(co, NULL, 100);
+                        return 0; // 出让
+_colabel_2:
+                        /* 用户未接收返回值 */
+                        #ifndef __ctx_customize_no_free_delay_ticks
+                        // free 子协程对象
+                        ctx_mem_data_free(co->son->prv_data);
+                        ctx_mem_free(co->son);
+                        #endif
+                        co->son = NULL;
+                        /* END: 检测到 _await 关键字，替换 */
+
+                    }
+                    _prv_data->btn_new_value = 1;
+                    _prv_data->flag_is_long_press = 0;
+                }else {
+                    _prv_data->flag_is_long_press ++;
+                }
+            }
+        }
+        _prv_data->btn_last_value = _prv_data->btn_new_value;
+    }
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_btna_scan(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_btna_scan *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_btna_scan *)ctx_mem_data_alloc(sizeof(struct _coval_btna_scan));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_btna_scan *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_btna_scan);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_btna_scan(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_btna_scan(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: task_display
+ * 返回类型: void
+ * 起始行号: 143
+ * 终止行号: 274
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           uint8_t dance_offset
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 151, 162, 185, 189, 196, 203, 210, 217, 236, 241, 246, 251, 256, 261, 266, 272
+ *   uint8_t dance_offset: 作用范围=(145, 274], 跨越出让点=True
+ *   uint32_t e: 作用范围=(151, 274], 跨越出让点=False
+ *   uint32_t e_cfg: 作用范围=(162, 274], 跨越出让点=False
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_task_display(struct coro_stu *co) {
+    struct _coval_task_display *_prv_data = (struct _coval_task_display *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+        case 2: goto _colabel_2;
+        case 3: goto _colabel_3;
+        case 4: goto _colabel_4;
+        case 5: goto _colabel_5;
+        case 6: goto _colabel_6;
+        case 7: goto _colabel_7;
+        case 8: goto _colabel_8;
+        case 9: goto _colabel_9;
+        case 10: goto _colabel_10;
+        case 11: goto _colabel_11;
+        case 12: goto _colabel_12;
+        case 13: goto _colabel_13;
+        case 14: goto _colabel_14;
+        case 15: goto _colabel_15;
+        case 16: goto _colabel_16;
+    }
+
+
+
+    _prv_data->dance_offset = 0;
+
+    HAL_RTC_SetTime(&hrtc_handler, &rtc_time, RTC_FORMAT_BIN); // 设置时间
+
+    while(1){
+        last_tick = ltx_Sys_get_tick();
+
+
+        /* BEGIN: 检测到 _await 关键字，替换 */
+        co->step = 1;
+        _co_ctx_wait_events(co, NULL, &events_disp, 1000, EVENTS_BTN_B_LONG_PRESS | EVENTS_TE, CTX_EVENTS_TYPE_OR);
+        return 0; // 出让
+_colabel_1:
+        #ifndef __ctx_customize_retval_ctx_wait_events
+        ;
+        _var_local uint32_t e = ((struct _coval_ctx_wait_events *)(co->son->prv_data))->_coretval_;
+        #else
+        ;
+        _var_local uint32_t e = __ctx_customize_retval_ctx_wait_events(co);
+        #endif
+        #ifndef __ctx_customize_no_free_ctx_wait_events
+        // free 子协程对象
+        ctx_mem_data_free(co->son->prv_data);
+        ctx_mem_free(co->son);
+        #endif
+        co->son = NULL;
+        /* END: 检测到 _await 关键字，替换 */
+
+        // if(ctx_Events_is_timeout(e)){
+        //     continue;
+        // }
+        if(e & EVENTS_BTN_B_LONG_PRESS){ // 进入设置时间
+            LTX_LOG_DEBG("ST: %x, %d, %d\n", e, last_tick, ltx_Sys_get_tick());
+            ctx_Events_clear(&events_disp, EVENTS_BTN_B_LONG_PRESS);
+            // co_cfg_wdg = _start_async(NULL, wdg_cfg_timeout);
+            _start_async(&co_cfg_wdg, wdg_cfg_timeout);
+            ctx_coro_resume(&co_btna_scan, 0);
+            while(1){
+
+
+                /* BEGIN: 检测到 _await 关键字，替换 */
+                co->step = 2;
+                _co_ctx_wait_events(co, NULL, &events_disp, 1000, EVENTS_BTN_B_CLICK_1 | EVENTS_BTN_B_LONG_PRESS | EVENTS_TE | EVENTS_EXIT_SET_TIME, CTX_EVENTS_TYPE_OR);
+                return 0; // 出让
+_colabel_2:
+                #ifndef __ctx_customize_retval_ctx_wait_events
+                ;
+                _var_local uint32_t e_cfg = ((struct _coval_ctx_wait_events *)(co->son->prv_data))->_coretval_;
+                #else
+                ;
+                _var_local uint32_t e_cfg = __ctx_customize_retval_ctx_wait_events(co);
+                #endif
+                #ifndef __ctx_customize_no_free_ctx_wait_events
+                // free 子协程对象
+                ctx_mem_data_free(co->son->prv_data);
+                ctx_mem_free(co->son);
+                #endif
+                co->son = NULL;
+                /* END: 检测到 _await 关键字，替换 */
+
+                // if(ctx_Events_is_timeout(e_cfg)){
+                //     continue;
+                // }
+                if((e_cfg & EVENTS_BTN_B_LONG_PRESS) || (e_cfg & EVENTS_EXIT_SET_TIME)){ // 退出
+                    ctx_Events_clear(&events_disp, EVENTS_BTN_B_LONG_PRESS | EVENTS_EXIT_SET_TIME);
+                    ctx_coro_pause(&co_cfg_wdg);
+                    ctx_coro_pause(&co_btna_scan);
+                    HAL_RTC_SetTime(&hrtc_handler, &rtc_time, RTC_FORMAT_BIN); // 设置时间
+                    break;
+                }
+                if(e_cfg & EVENTS_BTN_B_CLICK_1){ // 切换位
+                    ctx_Events_clear(&events_disp, EVENTS_BTN_B_CLICK_1);
+                    time_setting_place = (time_setting_place+1)%5;
+                }
+                if(e_cfg & EVENTS_TE){ // 跳动
+                    ctx_Events_clear(&events_disp, EVENTS_TE);
+                    _prv_data->dance_offset = (_prv_data->dance_offset+1)%3;
+                    switch(time_setting_place){
+                        case 0: // 设置小时
+                            // 显示小时十位
+                            st7305_set_unit_window(&myLCD, 2, 4, 9, 20);
+                            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Hours/10][_prv_data->dance_offset], 408);
+
+
+                            /* BEGIN: 检测到 _await 关键字，替换 */
+                            co->step = 3;
+                            _co_wait_topic(co, NULL, &topic_spi_tx_over, 20);
+                            return 0; // 出让
+_colabel_3:
+                            /* 用户未接收返回值 */
+                            #ifndef __ctx_customize_no_free_wait_topic
+                            // free 子协程对象
+                            ctx_mem_data_free(co->son->prv_data);
+                            ctx_mem_free(co->son);
+                            #endif
+                            co->son = NULL;
+                            /* END: 检测到 _await 关键字，替换 */
+
+                            // 显示小时个位
+                            st7305_set_unit_window(&myLCD, 2, 21, 9, 37);
+                            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Hours%10][(_prv_data->dance_offset+1)%3], 408);
+
+
+                            /* BEGIN: 检测到 _await 关键字，替换 */
+                            co->step = 4;
+                            _co_wait_topic(co, NULL, &topic_spi_tx_over, 20);
+                            return 0; // 出让
+_colabel_4:
+                            /* 用户未接收返回值 */
+                            #ifndef __ctx_customize_no_free_wait_topic
+                            // free 子协程对象
+                            ctx_mem_data_free(co->son->prv_data);
+                            ctx_mem_free(co->son);
+                            #endif
+                            co->son = NULL;
+                            /* END: 检测到 _await 关键字，替换 */
+
+
+                            break;
+
+                        case 1: // 设置分钟十位
+                            st7305_set_unit_window(&myLCD, 2, 46, 9, 62);
+                            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Minutes/10][(_prv_data->dance_offset+2)%3], 408);
+
+
+                            /* BEGIN: 检测到 _await 关键字，替换 */
+                            co->step = 5;
+                            _co_wait_topic(co, NULL, &topic_spi_tx_over, 20);
+                            return 0; // 出让
+_colabel_5:
+                            /* 用户未接收返回值 */
+                            #ifndef __ctx_customize_no_free_wait_topic
+                            // free 子协程对象
+                            ctx_mem_data_free(co->son->prv_data);
+                            ctx_mem_free(co->son);
+                            #endif
+                            co->son = NULL;
+                            /* END: 检测到 _await 关键字，替换 */
+
+
+                            break;
+
+                        case 2: // 设置分钟个位
+                            st7305_set_unit_window(&myLCD, 2, 63, 9, 79);
+                            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Minutes%10][_prv_data->dance_offset], 408);
+
+
+                            /* BEGIN: 检测到 _await 关键字，替换 */
+                            co->step = 6;
+                            _co_wait_topic(co, NULL, &topic_spi_tx_over, 20);
+                            return 0; // 出让
+_colabel_6:
+                            /* 用户未接收返回值 */
+                            #ifndef __ctx_customize_no_free_wait_topic
+                            // free 子协程对象
+                            ctx_mem_data_free(co->son->prv_data);
+                            ctx_mem_free(co->son);
+                            #endif
+                            co->son = NULL;
+                            /* END: 检测到 _await 关键字，替换 */
+
+
+                            break;
+                            
+                        case 3: // 设置秒十位
+                            st7305_set_unit_window(&myLCD, 2, 88, 9, 104);
+                            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Seconds/10][(_prv_data->dance_offset+1)%3], 408);
+
+
+                            /* BEGIN: 检测到 _await 关键字，替换 */
+                            co->step = 7;
+                            _co_wait_topic(co, NULL, &topic_spi_tx_over, 20);
+                            return 0; // 出让
+_colabel_7:
+                            /* 用户未接收返回值 */
+                            #ifndef __ctx_customize_no_free_wait_topic
+                            // free 子协程对象
+                            ctx_mem_data_free(co->son->prv_data);
+                            ctx_mem_free(co->son);
+                            #endif
+                            co->son = NULL;
+                            /* END: 检测到 _await 关键字，替换 */
+
+
+                            break;
+                            
+                        case 4: // 设置秒个位
+                            st7305_set_unit_window(&myLCD, 2, 105, 9, 121);
+                            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Seconds%10][(_prv_data->dance_offset+2)%3], 408);
+
+
+                            /* BEGIN: 检测到 _await 关键字，替换 */
+                            co->step = 8;
+                            _co_wait_topic(co, NULL, &topic_spi_tx_over, 20);
+                            return 0; // 出让
+_colabel_8:
+                            /* 用户未接收返回值 */
+                            #ifndef __ctx_customize_no_free_wait_topic
+                            // free 子协程对象
+                            ctx_mem_data_free(co->son->prv_data);
+                            ctx_mem_free(co->son);
+                            #endif
+                            co->son = NULL;
+                            /* END: 检测到 _await 关键字，替换 */
+
+
+                            break;
+
+                        default:
+                            time_setting_place = 0;
+                            break;
+                    }
+                }
+            }
+        }else if(e & EVENTS_TE){ // 跳动事件
+            ctx_Events_clear(&events_disp, EVENTS_TE);
+            // HAL_SPI_DMAStop(&hspi1_handler);
+            _prv_data->dance_offset = (_prv_data->dance_offset+1)%3;
+            HAL_RTC_GetTime(&hrtc_handler, &rtc_time, RTC_FORMAT_BIN);
+
+            // 显示小时十位
+            st7305_set_unit_window(&myLCD, 2, 4, 9, 20);
+            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Hours/10][_prv_data->dance_offset], 408);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 9;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_9:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示小时个位
+            st7305_set_unit_window(&myLCD, 2, 21, 9, 37);
+            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Hours%10][(_prv_data->dance_offset+1)%3], 408);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 10;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_10:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示左冒号
+            st7305_set_unit_window(&myLCD, 3, 38, 8, 45);
+            st7305_write_data_dma(&myLCD, colon_trans[_prv_data->dance_offset], 144);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 11;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_11:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示分钟十位
+            st7305_set_unit_window(&myLCD, 2, 46, 9, 62);
+            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Minutes/10][(_prv_data->dance_offset+2)%3], 408);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 12;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_12:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示分钟个位
+            st7305_set_unit_window(&myLCD, 2, 63, 9, 79);
+            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Minutes%10][_prv_data->dance_offset], 408);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 13;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_13:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示右冒号
+            st7305_set_unit_window(&myLCD, 3, 80, 8, 87);
+            st7305_write_data_dma(&myLCD, colon_trans[(_prv_data->dance_offset+1)%3], 144);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 14;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_14:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示秒十位
+            st7305_set_unit_window(&myLCD, 2, 88, 9, 104);
+            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Seconds/10][(_prv_data->dance_offset+1)%3], 408);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 15;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_15:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+
+            // 显示秒个位
+            st7305_set_unit_window(&myLCD, 2, 105, 9, 121);
+            st7305_write_data_dma(&myLCD, nums_trans[rtc_time.Seconds%10][(_prv_data->dance_offset+2)%3], 408);
+
+
+            /* BEGIN: 检测到 _await 关键字，替换 */
+            co->step = 16;
+            _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+            return 0; // 出让
+_colabel_16:
+            /* 用户未接收返回值 */
+            #ifndef __ctx_customize_no_free_wait_topic
+            // free 子协程对象
+            ctx_mem_data_free(co->son->prv_data);
+            ctx_mem_free(co->son);
+            #endif
+            co->son = NULL;
+            /* END: 检测到 _await 关键字，替换 */
+
+        }
+    }
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_task_display(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_task_display *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_task_display *)ctx_mem_data_alloc(sizeof(struct _coval_task_display));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_task_display *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_task_display);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_task_display(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_task_display(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+

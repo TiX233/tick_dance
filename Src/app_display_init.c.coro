@@ -1,0 +1,639 @@
+#include "app_display_init.c.coro.h"
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: disp_clear
+ * 返回类型: void
+ * 起始行号: 18
+ * 终止行号: 33
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           uint8_t clear_trans_count
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 30, 33
+ *   uint16_t i: 作用范围=(21, 23], 跨越出让点=False
+ *   uint8_t clear_trans_count: 作用范围=(28, 31], 跨越出让点=True
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_disp_clear(struct coro_stu *co) {
+    struct _coval_disp_clear *_prv_data = (struct _coval_disp_clear *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+        case 2: goto _colabel_2;
+    }
+
+
+    
+    // 将 dma buffer 全填为 0
+    for(uint16_t i = 0; i < sizeof(lcd_buffer0); i ++){
+        lcd_buffer1[i] = 0;
+    }
+    // __yield();
+
+    st7305_set_unit_window(&myLCD, 0, 0, LCD_UNIT_WIDTH-1, LCD_UNIT_HEIGHT-1);
+    // 其实这里完全可以设置 dma 内存地址不自增，懒得搞了
+    for(_prv_data->clear_trans_count = 0; _prv_data->clear_trans_count < 8; _prv_data->clear_trans_count ++){
+        st7305_write_data_dma(&myLCD, lcd_buffer1, 512);
+
+
+        /* BEGIN: 检测到 _await 关键字，替换 */
+        co->step = 1;
+        _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+        return 0; // 出让
+_colabel_1:
+        /* 用户未接收返回值 */
+        #ifndef __ctx_customize_no_free_wait_topic
+        // free 子协程对象
+        ctx_mem_data_free(co->son->prv_data);
+        ctx_mem_free(co->son);
+        #endif
+        co->son = NULL;
+        /* END: 检测到 _await 关键字，替换 */
+
+    }
+    st7305_write_data_dma(&myLCD, lcd_buffer1, 29);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 2;
+    _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+    return 0; // 出让
+_colabel_2:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_wait_topic
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_disp_clear(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_disp_clear *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_disp_clear *)ctx_mem_data_alloc(sizeof(struct _coval_disp_clear));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_disp_clear *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_disp_clear);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_disp_clear(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_disp_clear(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: disp_logo
+ * 返回类型: void
+ * 起始行号: 62
+ * 终止行号: 101
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           (无)
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 74, 80, 86, 92, 98, 101
+ *   uint16_t i: 作用范围=(64, 66], 跨越出让点=False
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_disp_logo(struct coro_stu *co) {
+    struct _coval_disp_logo *_prv_data = (struct _coval_disp_logo *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+        case 2: goto _colabel_2;
+        case 3: goto _colabel_3;
+        case 4: goto _colabel_4;
+        case 5: goto _colabel_5;
+        case 6: goto _colabel_6;
+    }
+
+
+    // 将 dma buffer 全填为 1
+    for(uint16_t i = 0; i < sizeof(lcd_buffer0); i ++){
+        lcd_buffer0[i] = 0xFF;
+    }
+
+    // T 横
+    // st7305_fill_unit(&myLCD, T_heng_x, T_heng_y, T_heng_w, T_heng_h, 1);
+
+    st7305_set_unit_window(&myLCD, T_heng_x, T_heng_y, T_heng_x + T_heng_w - 1, T_heng_y + T_heng_h - 1);
+    st7305_write_data_dma(&myLCD, lcd_buffer0, T_heng_w * T_heng_h * 3);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 1;
+    _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+    return 0; // 出让
+_colabel_1:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_wait_topic
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+
+    // T 竖
+    st7305_set_unit_window(&myLCD, T_shu_x, T_shu_y, T_shu_x + T_shu_w - 1, T_shu_y + T_shu_h - 1);
+    st7305_write_data_dma(&myLCD, lcd_buffer0, T_shu_w * T_shu_h * 3);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 2;
+    _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+    return 0; // 出让
+_colabel_2:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_wait_topic
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+
+    // i 点
+    st7305_set_unit_window(&myLCD, i_dian_x, i_dian_y, i_dian_x + i_dian_w - 1, i_dian_y + i_dian_h - 1);
+    st7305_write_data_dma(&myLCD, lcd_buffer0, i_dian_w * i_dian_h * 3);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 3;
+    _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+    return 0; // 出让
+_colabel_3:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_wait_topic
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+
+    // i 竖
+    st7305_set_unit_window(&myLCD, i_shu_x, i_shu_y, i_shu_x + i_shu_w - 1, i_shu_y + i_shu_h - 1);
+    st7305_write_data_dma(&myLCD, lcd_buffer0, i_shu_w * i_shu_h * 3);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 4;
+    _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+    return 0; // 出让
+_colabel_4:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_wait_topic
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+
+    // x
+    st7305_set_unit_window(&myLCD, x_x, x_y, x_x + x_w - 1, x_y + x_h - 1);
+    st7305_write_data_dma(&myLCD, x_char_buffer, 504);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 5;
+    _co_wait_topic(co, NULL, &topic_spi_tx_over, 50);
+    return 0; // 出让
+_colabel_5:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_wait_topic
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 6;
+    _co_delay_ticks(co, NULL, 1000);
+    return 0; // 出让
+_colabel_6:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_delay_ticks
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_disp_logo(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_disp_logo *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_disp_logo *)ctx_mem_data_alloc(sizeof(struct _coval_disp_logo));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_disp_logo *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_disp_logo);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_disp_logo(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_disp_logo(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+
+
+/**
+ * 识别到 _async 关键字
+ * 函数名称: disp_init
+ * 返回类型: void
+ * 起始行号: 106
+ * 终止行号: 172
+ * 
+ * 参数: 
+ *       (无)
+ * 
+ * 需要持久化的局部变量: 
+ *           uint32_t i
+ * 
+ * 局部变量作用域详情: 
+ *   异步关键字捕获行号: 114, 118, 122, 142, 151, 153, 155
+ *   uint32_t i: 作用范围=(129, 172], 跨越出让点=True
+ */
+
+// ======== 翻译后的函数体 ========
+uint8_t _cocb_disp_init(struct coro_stu *co) {
+    struct _coval_disp_init *_prv_data = (struct _coval_disp_init *)co->prv_data;
+
+    switch(co->step){
+        case 1: goto _colabel_1;
+        case 2: goto _colabel_2;
+        case 3: goto _colabel_3;
+        case 4: goto _colabel_4;
+        case 5: goto _colabel_5;
+        case 6: goto _colabel_6;
+        case 7: goto _colabel_7;
+    }
+
+
+    // 准备复位
+    LTX_LOG_INFO("Start init LCD...\n");
+    myLCD.is_initialized = 0;
+    myLCD.write_cs(1);
+    myLCD.write_rst(1);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 1;
+    _co_delay_ticks(co, NULL, 10);
+    return 0; // 出让
+_colabel_1:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_delay_ticks
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+    myLCD.write_rst(0);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 2;
+    _co_delay_ticks(co, NULL, 10);
+    return 0; // 出让
+_colabel_2:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_delay_ticks
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+    myLCD.write_rst(1);
+
+
+    /* BEGIN: 检测到 _await 关键字，替换 */
+    co->step = 3;
+    _co_delay_ticks(co, NULL, 10);
+    return 0; // 出让
+_colabel_3:
+    /* 用户未接收返回值 */
+    #ifndef __ctx_customize_no_free_delay_ticks
+    // free 子协程对象
+    ctx_mem_data_free(co->son->prv_data);
+    ctx_mem_free(co->son);
+    #endif
+    co->son = NULL;
+    /* END: 检测到 _await 关键字，替换 */
+
+
+    // 拉低片选
+    myLCD.write_cs(0);
+
+    // 初始化显示屏
+    
+    for(_prv_data->i = 0; ;_prv_data->i ++){
+        switch(st7305_init_table[_prv_data->i].ctrl){
+            case LCD_CTRL_WRITE_CMD:
+                st7305_write_cmd(&myLCD, st7305_init_table[_prv_data->i].data_buf[0]);
+                // __yield();
+                break;
+                
+            case LCD_CTRL_WRITE_DATA:
+                st7305_write_data(&myLCD, st7305_init_table[_prv_data->i].data_buf, st7305_init_table[_prv_data->i].data_len);
+                // __yield();
+                break;
+                
+            case LCD_CTRL_DELAY:
+
+
+                /* BEGIN: 检测到 _await 关键字，替换 */
+                co->step = 4;
+                _co_delay_ticks(co, NULL, st7305_init_table[_prv_data->i].delay_ms);
+                return 0; // 出让
+_colabel_4:
+                /* 用户未接收返回值 */
+                #ifndef __ctx_customize_no_free_delay_ticks
+                // free 子协程对象
+                ctx_mem_data_free(co->son->prv_data);
+                ctx_mem_free(co->son);
+                #endif
+                co->son = NULL;
+                /* END: 检测到 _await 关键字，替换 */
+
+                break;
+                
+            case LCD_CTRL_OVER:
+                // 初始化完成
+                myLCD.is_initialized = 1;
+                LTX_LOG_INFO("LCD init Okay at step: %d, at %dms\n", _prv_data->i, ltx_Sys_get_tick());
+
+
+                /* BEGIN: 检测到 _await 关键字，替换 */
+                co->step = 5;
+                _co_disp_clear(co, NULL);
+                return 0; // 出让
+_colabel_5:
+                /* 用户未接收返回值 */
+                #ifndef __ctx_customize_no_free_disp_clear
+                // free 子协程对象
+                ctx_mem_data_free(co->son->prv_data);
+                ctx_mem_free(co->son);
+                #endif
+                co->son = NULL;
+                /* END: 检测到 _await 关键字，替换 */
+
+
+                /* BEGIN: 检测到 _await 关键字，替换 */
+                co->step = 6;
+                _co_disp_logo(co, NULL);
+                return 0; // 出让
+_colabel_6:
+                /* 用户未接收返回值 */
+                #ifndef __ctx_customize_no_free_disp_logo
+                // free 子协程对象
+                ctx_mem_data_free(co->son->prv_data);
+                ctx_mem_free(co->son);
+                #endif
+                co->son = NULL;
+                /* END: 检测到 _await 关键字，替换 */
+
+
+                /* BEGIN: 检测到 _await 关键字，替换 */
+                co->step = 7;
+                _co_disp_clear(co, NULL);
+                return 0; // 出让
+_colabel_7:
+                /* 用户未接收返回值 */
+                #ifndef __ctx_customize_no_free_disp_clear
+                // free 子协程对象
+                ctx_mem_data_free(co->son->prv_data);
+                ctx_mem_free(co->son);
+                #endif
+                co->son = NULL;
+                /* END: 检测到 _await 关键字，替换 */
+
+
+                
+                LTX_LOG_INFO("Start display app...\n");
+                // 启动业务
+                ltx_App_init(&app_display);
+                ltx_App_resume(&app_display);
+
+                /* BEGIN: 检测到用户 return，替换 */
+                goto _colabel_end;
+                /* END: 检测到用户 return，替换 */
+
+
+                break;
+
+            default: // 未知步骤类型
+                LTX_LOG_ERRO("LCD init Error at step: %d, case: %d\n", _prv_data->i, st7305_init_table[_prv_data->i].ctrl);
+
+                break;
+        }
+    }
+_colabel_end:
+    // co->step = 0; // 复位状态机
+    if(co->father == NULL){ // 没有父协程则自己 free 自己
+        ctx_mem_data_free(co->prv_data);
+        ctx_mem_free(co);
+        return 1;
+    }else {
+        // 唤醒父协程
+        ctx_coro_wake(co->father, 0); // 0 代表 0 tick 后唤醒
+        return 0;
+    }
+}
+
+struct coro_stu* _co_disp_init(struct coro_stu *father, struct coro_stu *co) {
+    struct _coval_disp_init *_prv_data;
+
+    // 如果传进来的对象是空，那么代表外界期望动态创建这个协程的对象
+    if(co == NULL){
+        // 动态分配
+        co = (struct coro_stu *)ctx_mem_alloc(sizeof(struct coro_stu));
+        if(co == NULL){
+            return NULL;
+        }
+        co->prv_data = (struct _coval_disp_init *)ctx_mem_data_alloc(sizeof(struct _coval_disp_init));
+        if(co->prv_data == NULL){
+            ctx_mem_free(co);
+            return NULL;
+        }
+    }
+    _prv_data = (struct _coval_disp_init *)co->prv_data;
+
+    // 初始化协程对象
+    co->father = father;
+    // 配置状态机回调
+    ctx_coro_init(co, _cocb_disp_init);
+
+    /* BEGIN: 根据实际情况生成不同的初始化参数变量内容 */
+    /* 无参数需要初始化 */
+    /* END: 根据实际情况生成不同的初始化参数和局部变量内容 */
+
+    // 运行/启动该任务
+    co->step = 0;
+    co->something = 0;
+    #if (ltx_cfg_CORE_NUM > 1)
+    co->flag_is_paused = 0;
+    #endif
+    if(father != NULL){
+        #if (ltx_cfg_CORE_NUM == 1)
+        father->son = co;
+        // 如果是 _async 函数使用 _await/_await_static 调用，那么就地运行到出让点，不必等调度器调度，减少调度切换次数
+        _cocb_disp_init(co);
+        #else
+        _LTX_CRITICAL_INTO();
+        father->son = co;
+        // 如果是被另一颗核心暂停，那么不启动子协程。
+        if(father->flag_is_paused){
+            father->flag_is_paused = 0;
+            _LTX_CRITICAL_OUTO();
+            return co;
+        }
+        _LTX_CRITICAL_OUTO();
+        _cocb_disp_init(co);
+        #endif
+    }else {
+        // 如果是非 _async 函数调用 _start_async 创建异步任务，那么不立即执行内容，而是等调度器调度，利于业务启停控制
+        ctx_coro_wake(co, 0); // 0 代表 0 tick 后唤醒，也就是告诉调度器尽快唤醒
+    }
+
+    return co;
+}
+
